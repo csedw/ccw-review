@@ -1,0 +1,63 @@
+# Default configuration shipped with the tool.
+
+[project]
+name = ""
+path = "."
+
+[llm]
+model = "claude-sonnet-4-20250514"
+max_tokens = 8192
+temperature = 0.1
+max_concurrency = 5
+max_file_tokens = 150000
+cache_prompt = true
+thinking_budget = 2000
+
+[file_filter]
+include_extensions = []
+exclude_extensions = [
+    ".lock", ".json", ".svg", ".png", ".ico", ".woff2",
+    ".map", ".d.ts", ".min.js", ".min.css",
+]
+exclude_patterns = [
+    "node_modules", ".next", ".git", "__pycache__",
+    "*.min.js", "*.min.css", "package-lock.json",
+    ".yarn", "*.pb.go", "*.generated.*",
+    "dist", "build", ".venv", "venv",
+    ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+]
+respect_gitignore = true
+max_file_size_kb = 200
+exclude_binary = true
+
+[cache]
+enabled = true
+store_path = ".ccw_review_cache.json"
+ttl_days = 7
+
+[review]
+categories = ["security", "performance", "logic", "maintainability", "style"]
+min_severity = "info"
+
+[review.rules]
+
+[review.rules.javascript]
+[[review.rules.javascript.patterns]]
+id = "JS-EVAL-DETECT"
+pattern = "\\beval\\s*\\("
+severity = "error"
+category = "security"
+message = "eval() detected — can lead to code injection vulnerabilities"
+
+[[review.rules.javascript.patterns]]
+id = "JS-HARDCODED-SECRET"
+pattern = "(secret|password|api_key|token)\\s*=\\s*['\"][^'\"]+['\"]"
+severity = "error"
+category = "security"
+message = "Possible hardcoded secret or credential"
+
+[output]
+formats = ["terminal"]
+output_dir = "./ccw-review-output"
+show_code_context = true
+terminal_theme = "monokai"

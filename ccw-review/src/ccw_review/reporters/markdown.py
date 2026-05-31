@@ -1,0 +1,182 @@
+"""Markdown reporter for GitHub-flavored markdown output.
+
+Suitable for PR comments, documentation, and sharing.
+"""
+
+from pathlib import Path
+
+from ..models.review import ReviewResult
+from .base import BaseReporter
+
+
+class MarkdownReporter(BaseReporter):
+    """Generates GitHub-flavored Markdown reports.
+
+    Features:
+    - Summary table with severity counts
+    - Category breakdown
+    - Per-file findings with detailed descriptions
+    - Code snippets with language markers
+    - Collapsible sections for long reports (<details> tags)
+    """
+
+    def __init__(self, output_dir: str | Path = "./ccw-review-output"):
+        super().__init__(output_dir)
+
+    def generate(self, result: ReviewResult) -> str:
+        """Generate Markdown report string.
+
+        Args:
+            result: The complete review result.
+
+        Returns:
+            Markdown formatted report.
+        """
+        lines: list[str] = []
+
+        # Header
+        lines.append(f"# 🔍 Code Review Report — `{result.mode.upper()}` Mode")
+        lines.append("")
+        lines.append(f"**Project:** `{result.project_root}`")
+        lines.append(f"**Files reviewed:** {len(result.files_reviewed)}")
+        lines.append(f"**Files skipped:** {len(result.files_skipped)}")
+        lines.append(f"**Total findings:** {result.total_findings}")
+        lines.append(f"**Time:** {result.elapsed_time_sec:.1f}s")
+        lines.append("")
+
+        # Summary by severity
+        lines.append("---")
+        lines.append("## 📊 Summary by Severity")
+        lines.append("")
+        lines.append("| Severity | Count |")
+        lines.append("|----------|-------|")
+        for sev in ["error", "warning", "info", "suggestion"]:
+            count = result.summary_by_severity.get(sev, 0)
+            emoji = {"error": "🔴", "warning": "🟡", "info": "🔵", "suggestion": "⚪"}[sev]
+            lines.append(f"| {emoji} {sev.capitalize()} | {count} |")
+        lines.append("")
+
+        # Summary by category
+        lines.append("## 📁 Summary by Category")
+        lines.append("")
+        lines.append("| Category | Count |")
+        lines.append("|----------|-------|")
+        for cat, count in sorted(
+            result.summary_by_category.items(), key=lambda x: -x[1]
+        ):
+            if count > 0:
+                lines.append(f"| {cat.capitalize()} | {count} |")
+        lines.append("")
+
+        # Findings
+        if result.total_findings == 0:
+            lines.append("## ✅ No Issues Found")
+            lines.append("")
+            lines.append("Great job! No code issues were detected in the review.")
+        else:
+            lines.append("---")
+            lines.append("## 🔎 Findings")
+            lines.append("")
+
+            for file_review in result.files_reviewed:
+                if not file_review.findings:
+                    continue
+
+                lines.append(f"### 📄 `{file_review.file_path}`")
+                lines.append("")
+
+                for finding in sorted(
+                    file_review.findings, key=lambda f: -f.severity.weight
+                ):
+                    severity_emoji = {
+                        "error": "🔴",
+                        "warning": "🟡",
+                        "info": "🔵",
+                        "suggestion": "⚪",
+                    }[finding.severity.value]
+
+                    sev_badge = f"[{finding.severity.value.upper()}]"
+
+                    # Location
+                    location = ""
+                    if finding.line_start:
+                        location = f"L{finding.line_start}"
+                        if finding.line_end and finding.line_end != finding.line_start:
+                            location += f"-L{finding.line_end}"
+                        location = f" `{location}`"
+
+                    lines.append(
+                        f"#### {severity_emoji} {sev_badge} {finding.title}"
+                        f"{location} — *{finding.category.value}*"
+                    )
+                    lines.append("")
+
+                    if finding.description:
+                        lines.append(f"> {finding.description}")
+                        lines.append("")
+
+                    if finding.suggestion:
+                        lines.append(f"💡 **Fix:** {finding.suggestion}")
+                        lines.append("")
+
+                    if finding.code_snippet:
+                        lang = self._get_lang(finding.file)
+                        lines.append("<details>")
+                        lines.append("<summary>📝 Code Snippet</summary>")
+                        lines.append("")
+                        lines.append(f"```{lang}")
+                        lines.append(finding.code_snippet)
+                        lines.append("```")
+                        lines.append("</details>")
+                        lines.append("")
+
+                lines.append("---")
+                lines.append("")
+
+        # Footer
+        lines.append("")
+        lines.append("*Report generated by [ccw-review](https://github.com/example/ccw-review)*")
+
+        return "\n".join(lines)
+
+    def write(self, result: ReviewResult, filename: str | None = None) -> Path:
+        """Write Markdown report to file.
+
+        Args:
+            result: The complete review result.
+            filename: Optional filename. Default: review.md.
+
+        Returns:
+            Path to the written file.
+        """
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = self.output_dir / (filename or "review.md")
+
+        content = self.generate(result)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+        return output_path
+
+    @staticmethod
+    def _get_lang(file_path: str) -> str:
+        """Detect markdown code fence language from file extension."""
+        ext_map = {
+            ".js": "javascript",
+            ".jsx": "jsx",
+            ".ts": "typescript",
+            ".tsx": "tsx",
+            ".py": "python",
+            ".go": "go",
+            ".rs": "rust",
+            ".java": "java",
+            ".cpp": "cpp",
+            ".c": "c",
+            ".sql": "sql",
+            ".sh": "bash",
+            ".yaml": "yaml",
+            ".html": "html",
+            ".css": "css",
+        }
+        ext = Path(file_path).suffix.lower()
+        return ext_map.get(ext, "")
